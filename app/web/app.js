@@ -297,7 +297,7 @@ function setupSheet() {
       step(1, "Abre el panel de Spotify", "Entra con tu cuenta y toca «Create app». Quien crea la app necesita Premium.", button("Abrir panel", () => attempt("open", "spotify"), { kind: "small", ico: "external-link" })),
       step(2, "Pega esta dirección en «Redirect URIs»", "Es tu propio PC. En nombre y descripción escribe lo que quieras.", h("div", { class: "field inset" }, address, button("Copiar", copy, { kind: "small" }))),
       step(3, "Copia el Client ID", "Aparece en tu app cuando la guardas. No necesitas el Client secret.", h("div", { class: "field inset" }, id)))),
-    h("p", { class: "section-note" }, "Si alguien te compartió su Client ID, pégalo directo. Esa persona debe agregar antes tu cuenta en «User Management».")],
+    h("p", { class: "section-note" }, "Si alguien te compartió su Client ID, pégalo directo. Esa persona debe agregar antes tu cuenta en «User Management». ¿No tienes Premium? También puedes usar un CSV de Exportify.")],
     button("Conectar", () => connect(id.value), { kind: "primary" }));
 }
 async function connect(id) {

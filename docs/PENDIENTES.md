@@ -1,43 +1,44 @@
 # Pendientes de Musa
 
-## Versión 2: conectar con Spotify
+## Versión 3
 
-**Idea:** iniciar sesión con Spotify dentro de Musa, ver todas tus playlists y elegir cuáles descargar, sin pasar por Exportify.
+Se empieza cuando Esteban haya usado un tiempo la V2. Todos los cambios se hacen juntos.
 
-**Cómo se usaría**
+**Progreso de la copia siempre a la vista**
 
-1. En Inicio, tocar **Conectar con Spotify**. Se abre el navegador en la página oficial de Spotify.
-2. Aceptar un permiso de solo lectura de playlists. Musa nunca ve la contraseña.
-3. Elegir una o varias playlists. Cada una entra a la cola y termina en una carpeta con su nombre, igual que ahora.
+- Al cerrar la ventana de copia, mostrar una barra pequeña al pie de la barra lateral, del mismo ancho que ella, con el dispositivo y cuántas canciones van.
+- Tocarla vuelve a abrir la ventana de copia. Hoy no hay forma de volver a verla.
+- Al terminar, que quede un aviso fijo del tipo «Copia lista, ya puedes expulsar los audífonos». Hoy sale un aviso que dura unos 3 segundos y es fácil no verlo.
+- Las descargas ya tienen esa barra (`#mini`), pero desaparece con la ventana angosta. Revisar si se nota lo suficiente y resolver qué se ve si hay copia y descarga a la vez.
 
-No hace falta crear un CSV: Musa puede leer la lista directo y usar el mismo camino que ya existe después de importar.
+**Instalar con menos pasos**
 
-**Seguridad**
+- Hoy: bajar un ZIP de GitHub, extraerlo, abrir `Musa.exe` y aceptar la advertencia de Windows.
+- Idea: un instalador `Instalar-Musa.exe`, sin pedir permisos de administrador, que cree el acceso directo y permita desinstalar. Mantener el ZIP para quien lo prefiera.
+- La advertencia de Windows seguiría apareciendo sin firma digital. Averiguar opciones de firma para código abierto y la Microsoft Store.
 
-- Inicio de sesión OAuth con PKCE, que no necesita guardar ninguna clave secreta en la app.
-- Solo los permisos `playlist-read-private` y `playlist-read-collaborative`.
-- La sesión se guarda cifrada con Windows (DPAPI) y se borra con un botón **Desconectar**.
+**Conectar con menos pasos**
+
+Decisión (29 de diciembre de 2026): se queda como está. Cada persona usa su propio Client ID, y quien no quiera hacerlo usa el CSV de Exportify.
+
+Hoy cada persona crea una app en Spotify y pega su Client ID. En Exportify basta con iniciar sesión y aceptar, porque usa una sola app para todos. Opciones por si se retoma:
+
+- Incluir un Client ID en Musa: solo se inicia sesión. Con el acceso personal sirve para el dueño y cinco personas agregadas a mano, y el Client ID quedaría a la vista en el código.
+- Una versión para familia y amigos con el Client ID ya puesto, y la pública como está ahora.
+- Pedir el acceso ampliado a Spotify, si algún día lo abren a proyectos personales.
 
 **Límites de Spotify** (revisados el 29 de diciembre de 2026)
 
-- Una app personal admite a su dueño y hasta cinco personas más, agregadas a mano. El dueño necesita Premium.
+- Una app personal admite a su dueño, que necesita Premium, y hasta cinco personas más, agregadas a mano.
 - El acceso ampliado es solo para empresas verificadas.
-- Por eso, en la versión pública cada persona tendría que usar su propio Client ID. El CSV de Exportify seguirá disponible.
-- Los términos prohíben facilitar copias permanentes del contenido de Spotify. Musa no descarga audio de Spotify, pero igual podrían bloquear el Client ID. Hay que releerlos antes de empezar.
-
-**Avance**
-
-- [x] Conexión de solo lectura, con la sesión cifrada (`app/account.py`).
-- [x] Prueba con una cuenta real: se leen completas las playlists propias, privadas, colaborativas y de otras personas, también con más de 100 canciones. El resultado es igual al CSV de Exportify, salvo el género, que Spotify no entrega aquí.
-- [x] Pantalla para conectar, ver las playlists y elegir varias. Probada con 69 playlists y con una de 7.441 canciones.
-- [x] Pasos dentro de Musa para que cada persona use su propio Client ID.
-- [x] Aviso de cuántas canciones de una lista ya no están en Spotify.
-- [ ] Hacer el inicio de sesión completo desde el botón de Musa, con el navegador de verdad.
-- [ ] Actualizar el README y el número de versión al publicar.
+- Los términos prohíben facilitar copias permanentes del contenido de Spotify. Musa no descarga audio de Spotify, pero igual podrían bloquear un Client ID.
 
 Referencias: [niveles de acceso](https://developer.spotify.com/documentation/web-api/concepts/access-tiers), [términos](https://developer.spotify.com/terms) y [política](https://developer.spotify.com/policy) para desarrolladores.
 
+**Correcciones del uso diario**
+
+Lo que Esteban encuentre usando la V2 se anota aquí.
+
 ## Por comprobar
 
-- Copiar a audífonos o a un reproductor real por USB.
 - La opción **Usar mi sesión de YouTube** con Firefox, Edge y Chrome.

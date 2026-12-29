@@ -8,16 +8,19 @@ Musa convierte tus playlists de Spotify en carpetas con archivos de audio, lista
 
 ## Qué hace
 
-- **Una carpeta por playlist.** Sueltas el CSV de una lista y sus canciones quedan en una carpeta con el mismo nombre.
+- **Tus playlists, directo de Spotify.** Conectas tu cuenta, marcas una o varias y las descargas juntas. Musa solo puede leer tus playlists.
+- **Una carpeta por playlist.** Las canciones quedan en una carpeta con el nombre de la lista. También funciona con un CSV de Exportify.
 - **La versión correcta.** Compara título, artista, duración y vistas, y vuelve a medir cada archivo descargado. Así no terminas con un concierto de una hora en vez de la canción.
 - **Varias fuentes.** Busca en YouTube Music, YouTube y SoundCloud. Si una versión falla o tiene restricción de edad, prueba la siguiente.
 - **Repara lo que ya tienes.** Detecta las canciones con una duración distinta a la de Spotify y te deja reemplazarlas. Las anteriores van a la Papelera.
 - **Copia a tu dispositivo.** Pasa solo lo que falta y nunca borra nada del dispositivo.
 - **Se mantiene sola.** Descarga y actualiza las herramientas que necesita.
 
-| Descargas | Biblioteca |
+| Tus playlists | Descargas |
 | --- | --- |
-| ![Descargas en curso](docs/capturas/descargas.png) | ![Biblioteca en modo oscuro](docs/capturas/biblioteca.png) |
+| ![Lista de playlists con dos marcadas](docs/capturas/playlists.png) | ![Descargas en curso](docs/capturas/descargas.png) |
+
+![Biblioteca en modo oscuro](docs/capturas/biblioteca.png)
 
 ## Instalar
 
@@ -33,11 +36,26 @@ Necesitas Windows 10 u 11 de 64 bits. En Windows 10 podría faltar [WebView2](ht
 
 ## Usar
 
+### Con tu cuenta de Spotify
+
+1. En Inicio, toca **Conectar con Spotify**.
+2. La primera vez, Musa te guía para crear tu propia app en Spotify y pegar su Client ID. Toma unos minutos y se hace una sola vez.
+3. Acepta el permiso en tu navegador.
+4. Marca tus playlists y toca **Descargar**.
+
+**Por qué pide un Client ID:** Spotify limita las apps personales a su dueño y cinco personas más. Con el tuyo no dependes de nadie. Crear la app requiere Spotify Premium; si no lo tienes, usa un CSV. Spotify puede limitar o cerrar una app que no cumpla [sus términos](https://developer.spotify.com/terms).
+
+**Privacidad:** escribes tu contraseña en la página de Spotify, nunca en Musa. El permiso es solo para leer playlists. La sesión queda cifrada en tu PC y puedes borrarla con **Desconectar** en Ajustes. Para quitar el permiso del todo, hazlo en [las apps de tu cuenta de Spotify](https://www.spotify.com/account/apps/).
+
+### Con un CSV
+
 1. Entra a [exportify.net](https://exportify.net), conecta tu Spotify y toca **Export** en la lista que quieras.
 2. Suelta el archivo CSV en Musa. Si quedó en tu carpeta Descargas, aparece solo en Inicio.
 3. Revisa las canciones y toca **Descargar**.
 
-También puedes pegar el link de una playlist pública de Spotify (hasta 100 canciones), de un video o de una lista de YouTube.
+### Con un link
+
+Puedes pegar el link de una playlist pública de Spotify (hasta 100 canciones), de un video o de una lista de YouTube.
 
 ## Si algo falla
 
@@ -45,6 +63,7 @@ También puedes pegar el link de una playlist pública de Spotify (hasta 100 can
 | --- | --- |
 | Una canción queda en «Con problemas» | Toca **Elegir versión** y escoge otra a mano. |
 | Fallan todas | En Ajustes, toca **Actualizar** en Herramientas. |
+| Spotify no autoriza la cuenta | Revisa que el Client ID sea de una app tuya, o que su dueño te agregó en **User Management**. |
 | YouTube pide calma | Espera unos minutos o baja menos canciones a la vez en Ajustes. |
 
 Musa guarda sus datos en `C:\Users\tu-usuario\.musa`. El registro `musa.log` de esa carpeta ayuda a entender un error. Puede incluir títulos de canciones y rutas de tu PC, así que revísalo antes de compartirlo.
