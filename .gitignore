@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+.python/
+
+# Lo que se construye
+build/
+dist/
+*.zip
+
+# Datos de prueba y archivos locales
+.dev-home/
+.claude/
+.vscode/
+.idea/
+*.log
+Thumbs.db
+.DS_Store

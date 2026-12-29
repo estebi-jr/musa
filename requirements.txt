@@ -1,0 +1,7 @@
+pywebview>=5
+ytmusicapi>=1.12
+mutagen
+pillow
+psutil
+send2trash
+pyinstaller

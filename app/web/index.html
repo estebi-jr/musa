@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline' 'unsafe-eval'">
+<title>Musa</title>
+<link rel="icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav class="sidebar" aria-label="Secciones">
+  <div class="brand"><span class="brand-mark"><svg><use href="icons.svg#musa"/></svg></span><span class="brand-name">Musa</span></div>
+  <button class="nav" data-go="home"><svg><use href="icons.svg#house"/></svg><span>Inicio</span></button>
+  <button class="nav" data-go="queue"><svg><use href="icons.svg#download"/></svg><span>Descargas</span><b class="badge" id="nav-badge" hidden></b></button>
+  <button class="nav" data-go="library"><svg><use href="icons.svg#library"/></svg><span>Biblioteca</span></button>
+  <button class="nav" data-go="settings"><svg><use href="icons.svg#settings"/></svg><span>Ajustes</span></button>
+  <div class="spacer"></div>
+  <button class="mini" id="mini" data-go="queue" hidden>
+    <span class="mini-text" id="mini-text"></span><span class="mini-sub" id="mini-sub"></span>
+    <span class="bar"><i id="mini-bar"></i></span>
+  </button>
+</nav>
+<main id="main" tabindex="-1"></main>
+<div id="toasts" role="status" aria-live="polite"></div>
+<div id="drop-veil" aria-hidden="true"><canvas class="lyre"></canvas><p>Suelta tu playlist</p></div>
+<dialog id="sheet"></dialog>
+<script src="strings.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
