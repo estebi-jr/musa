@@ -46,6 +46,8 @@ function toast(title, detail = "") {
   const el = h("div", { class: "toast glass" }, h("b", {}, title), detail && h("span", {}, detail));
   const box = $("#toasts");
   while (box.children.length > 1) box.firstChild.remove();
+  if (box.matches(":popover-open")) box.hidePopover();
+  box.showPopover(); // Vuelve a subir, para quedar siempre sobre las hojas.
   box.append(el);
   setTimeout(() => { el.classList.add("out"); setTimeout(() => el.remove(), 340); }, detail ? 6000 : 3200);
 }
@@ -69,7 +71,7 @@ function pump() {
 }
 function paint(el, url) {
   if (!url || !/^https:/.test(url)) return;
-  const img = h("img", { alt: "", src: url, onload: () => img.classList.add("on"), onerror: () => img.remove() });
+  const img = h("img", { alt: "", loading: "lazy", src: url, onload: () => img.classList.add("on"), onerror: () => img.remove() });
   el.prepend(img);
 }
 function cover(uri, url) {
@@ -81,9 +83,11 @@ function cover(uri, url) {
 
 // ---------- Estado ----------
 const S = { settings: {}, tools: [], found: [], version: "", page: "home", preview: null, epoch: "", rev: 0,
-  items: new Map(), order: [], counts: {}, paused: false, cooldown: 0, install: {}, copy: {}, doneAt: [] };
+  items: new Map(), order: [], counts: {}, paused: false, cooldown: 0, install: {}, copy: {}, spotify: {}, lists: null, doneAt: [] };
 const n = (...keys) => keys.reduce((a, k) => a + (S.counts[k] || 0), 0);
 const running = () => n("searching", "downloading", "converting");
+/** Lo que pesarán unos segundos de música con los ajustes actuales. */
+const weight = (secs) => size((secs * 1000 * ({ flac: 900, wav: 1411 }[S.settings.format] || { high: 245, balanced: 192, small: 128 }[S.settings.quality])) / 8);
 
 // ---------- Navegación ----------
 const pages = {};
@@ -92,11 +96,11 @@ function go(page, opts = {}) {
   if (page !== "preview") S.preview = null;
   const tab = page === "preview" ? opts.from || S.from || "home" : page;
   S.from = tab;
-  for (const b of document.querySelectorAll(".nav")) b.dataset.go === tab ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current");
+  for (const b of document.querySelectorAll(".nav")) b.dataset.go === (tab === "spotify" ? "home" : tab) ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current");
   const el = pages[page]();
   el.classList.add("page", "enter");
   $("#main").replaceChildren(el);
-  $("#main").scrollTop = 0;
+  $("#main").scrollTop = opts.scroll || 0;
 }
 document.addEventListener("click", (e) => { const b = e.target.closest("[data-go]"); if (b) go(b.dataset.go); });
 
@@ -140,13 +144,16 @@ pages.home = () => {
 let strummed = false;
 /** Portada: las cuerdas suenan al abrir la app y al pasarles el mouse por encima. */
 function stage(pickFile) {
+  const on = S.spotify.connected;
   const canvas = h("canvas", { class: "lyre", "aria-hidden": "true" }), lyre = new Lyre(canvas);
   if (!strummed) { strummed = true; setTimeout(() => lyre.strum(), 350); }
-  return h("section", { class: "stage", onpointermove: (e) => lyre.cross(e.clientX, e.clientY), onpointerleave: () => lyre.leave(), onclick: (e) => { if (!e.target.closest("button")) pickFile(); } },
+  return h("section", { class: "stage", onpointermove: (e) => lyre.cross(e.clientX, e.clientY), onpointerleave: () => lyre.leave() },
     canvas,
     h("div", { class: "stage-text" }, h("h1", {}, "Descarga tu inspiración"),
-      h("p", {}, "Suelta aquí la lista que exportaste de Spotify. Sus canciones quedarán en una carpeta con el mismo nombre."),
-      button("Elegir CSV", pickFile, { kind: "invert", ico: "file-text" })));
+      h("p", {}, on ? "Elige tus playlists de Spotify. Cada una quedará en una carpeta con su nombre." : "Conecta tu Spotify o suelta aquí un CSV. Cada playlist quedará en una carpeta con su nombre."),
+      h("div", { class: "stage-btns" },
+        button(on ? "Ver mis playlists" : "Conectar con Spotify", on ? () => go("spotify") : connectSheet, { kind: "invert", ico: "list-music" }),
+        button("Elegir CSV", pickFile, { kind: "ghost", ico: "file-text" }))));
 }
 function helpSheet() {
   const steps = [["Entra a exportify.net", "Es gratis y no guarda tu música."], ["Conecta tu cuenta de Spotify", "Verás todas tus listas, también las privadas."],
@@ -185,7 +192,7 @@ async function showPreview(load, from = "home") {
   $("#main").replaceChildren(h("div", { class: "page" }, loading("Leyendo la lista…")));
   try {
     S.preview = { ...(await load()), filter: null, query: "" };
-    if (S.preview.note) toast("Lista recortada", S.preview.note);
+    if (S.preview.note) toast("Lista incompleta", S.preview.note);
     go("preview", { from });
   } catch (e) {
     go(back === "preview" ? from : back);
@@ -220,12 +227,11 @@ pages.preview = () => {
     const t = p.tracks[i];
     return (!p.filter || t.state === p.filter) && (!p.query || plain(t.title + " " + t.artist).includes(plain(p.query)));
   });
-  const kbps = { high: 245, balanced: 192, small: 128 }[S.settings.quality], rate = { flac: 900, wav: 1411 }[S.settings.format] || kbps;
   function summary() {
     const secs = [...picked].reduce((a, i) => a + (p.tracks[i].duration || 210), 0);
     const redo = [...picked].filter((i) => p.tracks[i].state === "wrong").length;
     dockText.replaceChildren(h("div", { class: "title" }, picked.size ? songs(picked.size) : "Nada seleccionado"),
-      h("div", { class: "sub" }, picked.size ? `Unos ${size((secs * rate * 1000) / 8)}${redo ? ` · ${redo} de reemplazo` : ""}` : "Marca las canciones que quieras"));
+      h("div", { class: "sub" }, picked.size ? `Unos ${weight(secs)}${redo ? ` · ${redo} de reemplazo` : ""}` : "Marca las canciones que quieras"));
     start.disabled = !picked.size;
     const v = visible();
     all.textContent = v.length && v.every((i) => picked.has(i)) ? "Quitar todas" : "Marcar todas";
@@ -260,7 +266,7 @@ pages.preview = () => {
 
   const wrong = count("wrong");
   page.append(
-    h("header", { class: "head" }, iconButton("chevron-left", "Volver", () => go(S.from), "round"), h("div", {}, h("h1", {}, p.title), h("p", { class: "lead" }, songs(p.tracks.length)))),
+    h("header", { class: "head" }, iconButton("chevron-left", "Volver", () => go(S.from, { scroll: S.from === "spotify" ? S.lists?.scroll : 0 }), "round"), h("div", {}, h("h1", {}, p.title), h("p", { class: "lead" }, songs(p.tracks.length)))),
     wrong ? h("div", { class: "banner" }, icon("triangle-alert"), h("div", { class: "grow" }, h("div", { class: "title" }, `${songs(wrong)} no ${wrong === 1 ? "dura" : "duran"} lo mismo que en Spotify`),
       h("div", { class: "sub wrap" }, "Suelen ser videoclips o versiones en vivo. Al bajarlas de nuevo, las anteriores van a la Papelera."))) : "",
     h("section", {}, h("div", { class: "field" }, icon("folder"), h("span", { class: "value" }, "Carpeta"), folder)),
@@ -272,6 +278,115 @@ pages.preview = () => {
   return page;
 };
 
+// ---------- Cuenta de Spotify ----------
+function connectSheet() {
+  const id = S.spotify.client_id;
+  if (!id) return setupSheet();
+  openSheet("Conectar con Spotify", "", h("p", { class: "section-note" }, "Se abrirá la página de Spotify en tu navegador. Musa solo pide leer tus playlists y nunca ve tu contraseña."),
+    [button("Usar otro Client ID", setupSheet), button("Abrir Spotify", () => connect(id), { kind: "primary" })]);
+}
+function setupSheet() {
+  const field = (label, props) => h("input", { type: "text", "aria-label": label, spellcheck: false, ...props });
+  const address = field("Dirección para Spotify", { value: S.spotify.redirect, readOnly: true, onfocus: () => address.select() });
+  const id = field("Client ID", { placeholder: "Pega aquí tu Client ID", maxLength: 40 });
+  const copy = async () => { address.select(); try { await navigator.clipboard.writeText(address.value); } catch { document.execCommand("copy"); } toast("Dirección copiada"); };
+  const step = (i, title, sub, ...more) => h("div", { class: "row" }, h("span", { class: "step-n" }, i), h("span", { class: "grow" }, h("div", { class: "title" }, title), h("div", { class: "sub wrap" }, sub), ...more));
+  id.addEventListener("keydown", (e) => { if (e.key === "Enter") connect(id.value); });
+  openSheet("Conectar con Spotify", "Se hace una sola vez. Musa solo lee tus playlists y nunca ve tu contraseña.", [
+    h("section", {}, h("div", { class: "list steps tiles" },
+      step(1, "Abre el panel de Spotify", "Entra con tu cuenta y toca «Create app». Quien crea la app necesita Premium.", button("Abrir panel", () => attempt("open", "spotify"), { kind: "small", ico: "external-link" })),
+      step(2, "Pega esta dirección en «Redirect URIs»", "Es tu propio PC. En nombre y descripción escribe lo que quieras.", h("div", { class: "field inset" }, address, button("Copiar", copy, { kind: "small" }))),
+      step(3, "Copia el Client ID", "Aparece en tu app cuando la guardas. No necesitas el Client secret.", h("div", { class: "field inset" }, id)))),
+    h("p", { class: "section-note" }, "Si alguien te compartió su Client ID, pégalo directo. Esa persona debe agregar antes tu cuenta en «User Management».")],
+    button("Conectar", () => connect(id.value), { kind: "primary" }));
+}
+async function connect(id) {
+  if (!(await attempt("spotify_connect", id))) return;
+  S.spotify = { ...S.spotify, connecting: true };
+  openSheet("Acepta en tu navegador", "", h("div", { id: "connect-box" }, loading("Esperando a Spotify…")), button("Cancelar", closeSheet));
+  poll(true);
+}
+sheet.addEventListener("close", () => { if (S.spotify.connecting) attempt("spotify_stop"); });
+
+pages.spotify = () => {
+  const root = h("div", { class: "has-dock" }), st = S.lists || (S.lists = { data: null, picked: new Set(), filter: null, query: "", scroll: 0 });
+  const back = iconButton("chevron-left", "Volver", () => go("home"), "round");
+  const title = (lead, ...actions) => h("header", { class: "head" }, back, h("div", {}, h("h1", {}, "Tus playlists"), lead && h("p", { class: "lead" }, lead)), ...actions);
+  async function load() {
+    root.replaceChildren(title(""), loading("Buscando tus playlists…"));
+    try { st.data = await call("spotify_playlists"); } catch (e) {
+      const again = e.code === "spotify" && /sesión/.test(e.text);
+      if (S.page === "spotify") root.replaceChildren(title(""), empty("triangle-alert", e.text, e.hint || "", again ? button("Conectar", connectSheet, { kind: "primary" }) : button("Reintentar", load, { kind: "primary" })));
+      return;
+    }
+    const ids = new Set(st.data.map((p) => p.id));
+    for (const id of st.picked) if (!ids.has(id)) st.picked.delete(id);
+    if (S.page === "spotify") show();
+  }
+  function show() {
+    const all = st.data, mine = all.filter((p) => p.mine).length;
+    if (!all.length) return root.replaceChildren(title(""), empty("list-music", "No tienes playlists", "Crea o sigue una en Spotify y vuelve a cargar.", button("Volver a cargar", load, { kind: "primary" })));
+    const list = h("div", { class: "list covers" }), seg = h("div", { class: "seg", role: "group", "aria-label": "Filtrar" });
+    const dockText = h("div", { class: "grow tnum" }), start = button("Descargar", download, { kind: "primary", ico: "download" });
+    const none = h("p", { class: "section-note" }, "Ninguna playlist coincide con tu búsqueda.");
+    const search = h("input", { type: "text", placeholder: "Buscar playlist", "aria-label": "Buscar playlist", spellcheck: false, value: st.query });
+    search.addEventListener("input", () => { st.query = search.value; draw(); });
+    const mark = button("", () => { const v = visible().filter((p) => p.total), on = v.some((p) => !st.picked.has(p.id)); v.forEach((p) => (on ? st.picked.add(p.id) : st.picked.delete(p.id))); draw(); }, { kind: "plain small" });
+    const visible = () => all.filter((p) => (st.filter === null || p.mine === st.filter) && (!st.query || plain(p.name + " " + p.owner).includes(plain(st.query))));
+    function summary() {
+      const chosen = all.filter((p) => st.picked.has(p.id)), total = chosen.reduce((a, p) => a + (p.total || 0), 0), k = chosen.length;
+      dockText.replaceChildren(h("div", { class: "title" }, k ? `${k} ${k === 1 ? "playlist" : "playlists"}` : "Nada seleccionado"),
+        h("div", { class: "sub" }, k ? `${songs(total)}, unos ${weight(total * 210)}` : "Marca las playlists que quieras"));
+      start.disabled = !k;
+      const v = visible().filter((p) => p.total);
+      mark.hidden = !v.length;
+      mark.textContent = v.every((p) => st.picked.has(p.id)) ? "Quitar todas" : "Marcar todas";
+    }
+    function draw() {
+      seg.replaceChildren(...[[null, "Todas", all.length], [true, "Mías", mine], [false, "De otros", all.length - mine]].filter(([k, , c]) => k === null || c)
+        .map(([k, label, c]) => h("button", { type: "button", "aria-pressed": String(st.filter === k), onclick: () => { st.filter = k; draw(); } }, label, h("span", { class: "n" }, c))));
+      const v = visible();
+      list.replaceChildren(...v.map((p) => {
+        const box = h("input", { type: "checkbox", class: "pick", checked: st.picked.has(p.id), disabled: !p.total, "aria-label": p.name, onchange: () => { box.checked ? st.picked.add(p.id) : st.picked.delete(p.id); summary(); } });
+        const see = () => { st.scroll = $("#main").scrollTop; showPreview(() => call("spotify_open", p.id), "spotify"); };
+        return h("label", { class: "row" }, cover("", p.image), h("span", { class: "grow" }, h("div", { class: "title" }, p.name), h("div", { class: "sub" }, `${p.total ? songs(p.total) : "Vacía"}${p.mine ? "" : ` · ${p.owner || "Otra persona"}`}`)),
+          p.saved && h("span", { class: "tag ok" }, "En tu biblioteca"), p.total ? iconButton("list-music", "Ver canciones", see) : "", box);
+      }));
+      list.hidden = !v.length;
+      none.hidden = !!v.length;
+      summary();
+    }
+    async function download() {
+      start.disabled = true;
+      if (!(await attempt("spotify_download", all.filter((p) => st.picked.has(p.id)).map((p) => p.id)))) { start.disabled = false; return; }
+      for (const p of all) if (st.picked.has(p.id)) p.saved = true;
+      st.picked.clear();
+      S.spotify = { ...S.spotify, reading: true };
+      go("queue");
+      poll(true);
+    }
+    root.replaceChildren(title(`${all.length} en la cuenta de ${S.spotify.user || "Spotify"}`, iconButton("refresh-cw", "Volver a cargar", load, "round")),
+      h("div", { class: "toolbar" }, seg, mark), all.length > 12 ? h("section", { style: "margin-bottom:14px" }, h("div", { class: "field" }, icon("search"), search)) : "",
+      list, none, h("div", { class: "dock glass" }, dockText, start));
+    draw();
+  }
+  if (!S.spotify.connected) root.replaceChildren(title(""), empty("list-music", "Conecta tu Spotify", "Verás todas tus playlists y podrás descargar varias a la vez.", button("Conectar", connectSheet, { kind: "primary" })));
+  else st.data ? show() : load();
+  return root;
+};
+function drawReading(box = $("#reading-banner")) {
+  if (!box) return;
+  const r = S.spotify;
+  if (!r.reading) return box.replaceChildren();
+  if (!box.firstChild) box.append(h("div", { class: "banner" }, h("span", { class: "spinner" }), h("div", { class: "grow" }, h("div", { class: "title" }, "Leyendo tus playlists"), h("div", { class: "sub tnum" })), button("Detener", () => attempt("spotify_stop"), { kind: "small" })));
+  $(".sub", box).textContent = r.name ? `${r.total > 1 ? `${r.done + 1} de ${r.total} · ` : ""}${r.name}${r.size > 100 ? ` · ${r.read} de ${songs(r.size)}` : ""}` : "Un momento…";
+}
+function readingDone(r) {
+  if (!r) return;
+  const more = [r.have && `Ya tenías ${r.have}.`, r.gone && `${r.gone} ya no ${r.gone === 1 ? "está" : "están"} en Spotify.`, r.failed.length && `No pude leer ${r.failed.slice(0, 3).join(", ")}${r.failed.length > 3 ? "…" : ""}.`];
+  toast(r.added ? `${songs(r.added)} en la cola` : r.failed.length ? "No pude leer tus playlists" : r.stopped ? "Lectura detenida" : "No hay canciones nuevas", more.filter(Boolean).join(" "));
+}
+
 // ---------- Descargas ----------
 const GROUPS = [["active", "En curso"], ["failed", "Con problemas"], ["pending", "En espera"], ["done", "Listas"], ["cancelled", "Canceladas"]];
 const groupOf = (s) => (["searching", "downloading", "converting"].includes(s) ? "active" : s);
@@ -279,7 +394,9 @@ const SOURCE = { ytmusic: "YouTube Music", youtube: "YouTube", soundcloud: "Soun
 let Q = null; // Elementos de la página de descargas, mientras está abierta
 pages.queue = () => {
   const groups = {};
-  const root = h("div", {}, head("Descargas"), installBanner());
+  const reading = h("div", { id: "reading-banner" });
+  drawReading(reading);
+  const root = h("div", {}, head("Descargas"), installBanner(), reading);
   const hero = h("div", { class: "hero" }), box = h("div", {});
   for (const [key, label] of GROUPS) {
     const title = h("span", {}), extra = h("span", {}), list = h("div", { class: "list covers" });
@@ -296,7 +413,7 @@ pages.queue = () => {
 function drawHero() {
   const total = S.order.length - n("cancelled"), done = n("done"), failed = n("failed"), left = running() + n("pending");
   Q.hero.hidden = !S.order.length;
-  Q.none.hidden = !!S.order.length;
+  Q.none.hidden = !!S.order.length || !!S.spotify.reading;
   const key = [total, done, failed, left, running() > 0, S.paused, S.cooldown > 0, eta()].join();
   if (Q.heroKey === key) return;
   Q.heroKey = key;
@@ -332,6 +449,7 @@ function eta() {
 }
 function drawQueue(changed) {
   if (!Q || !Q.root.isConnected && S.page !== "queue") return void (Q = null);
+  const place = new Map(S.order.map((id, i) => [id, i]));
   for (const item of changed) {
     const row = Q.rows.get(item.id) || h("div", { class: "row" });
     const g = groupOf(item.status), moved = row.dataset.g !== g;
@@ -340,10 +458,10 @@ function drawQueue(changed) {
     if (moved) {
       if (row.dataset.g) row.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 220, easing: "ease-out" });
       row.dataset.g = g;
-      const list = Q.groups[g].list, at = S.order.indexOf(item.id);
-      row.dataset.at = at;
+      const list = Q.groups[g].list, at = place.get(item.id), last = list.lastElementChild;
       if (g === "done") list.prepend(row);
-      else list.insertBefore(row, [...list.children].find((r) => r !== row && S.order.indexOf(r.dataset.id) > at) || null);
+      else if (!last || place.get(last.dataset.id) < at) list.append(row);
+      else list.insertBefore(row, [...list.children].find((r) => r !== row && place.get(r.dataset.id) > at) || null);
     }
   }
   const alive = new Set(S.order);
@@ -423,7 +541,7 @@ function albumCard(f) {
   const covers = f.covers || [];
   const info = !f.known ? [songs(f.count), ""] : f.wrong ? [`${f.wrong} con largo distinto`, "warn"] : f.new ? [`Faltan ${f.new} de ${f.total}`, ""] : [`${songs(f.count)}, completa`, "ok"];
   const open = () => (f.known ? showPreview(() => call("open_saved", f.name), "library")
-    : openSheet(f.name, `${songs(f.count)} · ${size(f.size)}`, h("p", { class: "section-note" }, "Musa todavía no conoce esta lista. Importa su CSV desde Inicio y te dirá qué canciones faltan o tienen un largo distinto."),
+    : openSheet(f.name, `${songs(f.count)} · ${size(f.size)}`, h("p", { class: "section-note" }, "Musa todavía no conoce esta lista. Abre su playlist desde Inicio y te dirá qué canciones faltan o tienen un largo distinto."),
       [button("Abrir carpeta", () => attempt("open", "folder", f.name), { ico: "folder-open" }), button("Ir a Inicio", () => { closeSheet(); go("home"); }, { kind: "primary" })]));
   return h("div", {}, h("button", { class: "album", type: "button", "aria-label": f.name, onclick: open },
     h("div", { class: "mosaic" + (covers.length < 4 ? " single" : "") }, covers.length < 4 ? icon("folder") : covers.map((u) => cover(u)))),
@@ -466,8 +584,11 @@ pages.settings = () => {
   const pick = (key, options) => { const el = h("select", { "aria-label": key, onchange: () => set(key, options[el.selectedIndex][0]) }, options.map(([v, t]) => h("option", { value: v, selected: s[key] === v }, t))); return el; };
   const toggle = (key) => { const el = h("input", { type: "checkbox", class: "switch", role: "switch", checked: s[key], onchange: () => set(key, el.checked) }); return el; };
   const group = (title, note, ...rows) => h("section", {}, h("h2", { class: "section-title" }, title), h("div", { class: "list" }, rows), note && h("p", { class: "section-note" }, note));
-  const tools = h("div", { id: "tools-box" });
+  const tools = h("div", { id: "tools-box" }), sp = S.spotify;
+  const leave = async () => { await attempt("spotify_disconnect"); S.spotify = { ...sp, connected: false, user: "" }; S.lists = null; go("settings"); toast("Cuenta desconectada", "Tu música sigue en su lugar."); };
   const root = h("div", {}, head("Ajustes"),
+    group("Cuenta de Spotify", "Musa solo puede leer tus playlists. La sesión se guarda cifrada en este PC.",
+      sp.connected ? row(sp.user || "Conectada", "Conectada", button("Desconectar", leave, { kind: "small" })) : row("Sin conectar", "", button("Conectar", connectSheet, { kind: "small" }))),
     group("Música", "MP3 equilibrado ocupa unos 6 MB por canción. Alta pesa cerca de un tercio más, pero el audio de origen es el mismo.",
       row("Carpeta", s.music_dir, button("Cambiar", pickDir, { kind: "small" })),
       row("Formato", "", pick("format", [["mp3", "MP3"], ["m4a", "M4A (AAC)"], ["ogg", "OGG"], ["flac", "FLAC"], ["wav", "WAV"]])),
@@ -509,19 +630,19 @@ async function poll(soon) {
   clearTimeout(timer);
   try { sync(await call("state", S.rev, S.epoch)); } catch (e) { console.warn(e); }
   polling = false;
-  const busy = running() || S.install.running || S.copy.running || (n("pending") && !S.paused);
+  const busy = running() || S.install.running || S.copy.running || S.spotify.connecting || S.spotify.reading || (n("pending") && !S.paused);
   timer = setTimeout(poll, poll.again ? 0 : busy ? 350 : 1500);
   poll.again = false;
 }
 function sync(d) {
-  const first = !S.epoch, wasLeft = running() + n("pending"), wasInstall = S.install, wasCopy = S.copy;
+  const first = !S.epoch, wasLeft = running() + n("pending"), wasInstall = S.install, wasCopy = S.copy, wasSpotify = S.spotify;
   if (d.epoch !== S.epoch) S.items.clear();
   for (const i of d.items) {
     if (!first && i.status === "done" && S.items.get(i.id)?.status !== "done" && !i.match?.skipped) { S.doneAt.push(Date.now()); if (S.doneAt.length > 25) S.doneAt.shift(); }
     S.items.set(i.id, i);
   }
   if (d.order) { S.order = d.order; const keep = new Set(d.order); for (const id of S.items.keys()) if (!keep.has(id)) S.items.delete(id); }
-  Object.assign(S, { epoch: d.epoch, rev: d.rev, counts: d.counts, paused: d.paused, cooldown: d.cooldown, install: d.install, copy: d.copy });
+  Object.assign(S, { epoch: d.epoch, rev: d.rev, counts: d.counts, paused: d.paused, cooldown: d.cooldown, install: d.install, copy: d.copy, spotify: d.spotify });
   if (Q && (d.items.length || d.order)) drawQueue(d.items);
   else if (Q && S.page === "queue") drawHero();
 
@@ -532,12 +653,19 @@ function sync(d) {
   $("#mini-text").textContent = S.paused ? "En pausa" : "Descargando";
   $("#mini-sub").textContent = `${n("done")} de ${total}`;
   $("#mini-bar").style.transform = `scaleX(${total ? done / total : 0})`;
-  if (wasLeft && !left && !first && n("done")) toast(n("failed") ? `Listo, ${n("failed")} con problemas` : "Descargas terminadas", S.page === "queue" ? "" : "Tu música está en la Biblioteca.");
+  if (wasLeft && !left && !first && n("done") && !d.spotify.reading) toast(n("failed") ? `Listo, ${n("failed")} con problemas` : "Descargas terminadas", S.page === "queue" ? "" : "Tu música está en la Biblioteca.");
 
   const moved = wasInstall.running !== d.install.running || wasInstall.progress !== d.install.progress || wasInstall.tool !== d.install.tool;
   if (moved) {
     if (wasInstall.running && !d.install.running) call("tools").then((t) => { S.tools = t; drawInstall(); drawTools(); if (S.manualInstall) { S.manualInstall = false; d.install.error ? toast(d.install.error.text, d.install.error.hint) : toast("Herramientas al día"); } });
     drawInstall(); drawTools();
+  }
+  drawReading();
+  if (wasSpotify.reading && !d.spotify.reading) { readingDone(d.spotify.result); if (Q) { Q.heroKey = ""; drawHero(); } }
+  if (wasSpotify.connecting && !d.spotify.connecting) {
+    if ($("#connect-box")) closeSheet();
+    if (d.spotify.accepted) { S.lists = null; go("spotify"); toast("Spotify conectado"); }
+    else if (d.spotify.error) toast(d.spotify.error.text, d.spotify.error.hint);
   }
   if ($("#copy-box") && sheet.open && d.copy.running) copyProgress();
   if (wasCopy.running && !d.copy.running) {

@@ -14,7 +14,7 @@ from pathlib import Path
 from unittest import mock
 
 from app import engine as engine_module
-from app import importer, library, paths, sources, tools
+from app import account, importer, library, paths, sources, tools
 from app.api import Api
 from app.errors import Problem, from_output, problem
 from app.matching import Candidate
@@ -39,7 +39,7 @@ class Base(unittest.TestCase):
         self.dir = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.dir, True)
         for name, value in {"HOME": self.dir, "BIN": self.dir / "bin", "TMP": self.dir / "tmp", "SETTINGS_FILE": self.dir / "settings.json",
-                            "QUEUE_FILE": self.dir / "queue.json", "DURATIONS_FILE": self.dir / "durations.json", "COVERS_FILE": self.dir / "covers.json", "PLAYLISTS_FILE": self.dir / "playlists.json"}.items():
+                            "QUEUE_FILE": self.dir / "queue.json", "DURATIONS_FILE": self.dir / "durations.json", "COVERS_FILE": self.dir / "covers.json", "PLAYLISTS_FILE": self.dir / "playlists.json", "SPOTIFY_FILE": self.dir / "spotify.bin"}.items():
             p = mock.patch.object(paths, name, value)
             p.start()
             self.addCleanup(p.stop)
@@ -294,6 +294,65 @@ class TestFirstRun(Base):
             time.sleep(0.3)
             self.assertEqual(api.engine._items[0]["status"], "pending")
             api.engine.close()
+
+
+class TestSpotifyPlaylists(Base):
+    """Playlists de la cuenta conectada."""
+
+    def api(self, **tracks):
+        """Una cuenta con estas playlists. El valor son sus canciones, o un error."""
+        api = Api()
+        api.settings.set("music_dir", str(self.dir / "music"))
+        api.account = mock.Mock(connected=True)
+        api.account.playlists.return_value = [{"id": k, "name": "Rock" if k.startswith("rock") else k, "total": 1} for k in tracks]
+        api.account.tracks.side_effect = lambda i, watch=None: tracks[i]
+        api.do_spotify_playlists()
+        return api
+
+    def read(self, api, *ids):
+        api._read_playlists([api._lists[i] for i in ids])
+        return api._spotify["result"], [(i["folder"], i["track"]["title"]) for i in api.engine._items]
+
+    def test_each_playlist_goes_to_its_own_folder(self):
+        api = self.api(Viaje=([dict(SONG)], 0), Asado=([dict(SONG, title="Matador")], 2))
+        result, items = self.read(api, "Viaje", "Asado")
+        self.assertEqual(items, [("Viaje", "Vasos Vacíos"), ("Asado", "Matador")])
+        self.assertEqual((result["added"], result["gone"]), (2, 2))
+        self.assertTrue(all(p["saved"] for p in api.do_spotify_playlists()))
+
+    def test_two_playlists_with_the_same_name_do_not_mix(self):
+        api = self.api(rock1=([dict(SONG)], 0), rock2=([dict(SONG, title="Matador")], 0))
+        self.assertEqual([f for f, _ in self.read(api, "rock1", "rock2")[1]], ["Rock", "Rock (2)"])
+        self.assertEqual(api._guess_folder("Otro nombre", [], "rock1"), "Rock")
+
+    def test_only_missing_songs_are_queued(self):
+        make_wav(self.dir / "music" / "Viaje" / "Los Fabulosos Cadillacs - Vasos Vacíos.wav", 5)
+        result, items = self.read(self.api(Viaje=([dict(SONG), dict(SONG, title="Matador")], 0)), "Viaje")
+        self.assertEqual((items, result["have"]), ([("Viaje", "Matador")], 1))
+
+    def test_one_failure_does_not_stop_the_rest(self):
+        api = self.api(Mala=None, Viaje=([dict(SONG)], 0))
+        good = api.account.tracks.side_effect
+        api.account.tracks.side_effect = lambda i, watch=None: good(i) if i != "Mala" else (_ for _ in ()).throw(TimeoutError())
+        result, items = self.read(api, "Mala", "Viaje")
+        self.assertEqual((result["failed"], len(items)), (["Mala"], 1))
+
+    def test_cancel_stops_reading(self):
+        api = self.api(Viaje=([dict(SONG)], 0))
+        api.do_cancel()
+        result, items = self.read(api, "Viaje")
+        self.assertEqual((items, result["stopped"]), ([], True))
+
+    def test_a_rejected_connection_is_not_announced_as_connected(self):
+        """Aunque ya hubiera una cuenta conectada."""
+        api = self.api()
+        api.account.connect.side_effect = account.AccountError("No se dio permiso en Spotify")
+        api._connect("id")
+        self.assertEqual((api._spotify["accepted"], api._spotify["error"]["text"]), (False, "No se dio permiso en Spotify"))
+
+    def test_client_id_is_checked(self):
+        with self.assertRaises(Problem):
+            Api().do_spotify_connect("no es un id")
 
 
 class TestErrorsAndTools(Base):

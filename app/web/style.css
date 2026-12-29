@@ -94,6 +94,7 @@ section { margin-bottom: 26px; }
 .btn:active:not(:disabled) { transform: scale(.96); }
 .btn.primary { background: var(--accent); color: #fff; }
 .btn.invert { background: #fff; color: #5B21D6; }
+.btn.ghost { background: rgba(255,255,255,.16); color: #fff; }
 .btn.small { min-height: 32px; padding: 0 13px; font-size: 13px; }
 .btn.plain { background: none; color: var(--accent-text); padding: 0 8px; }
 .icon-btn { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; color: var(--label-2); flex: none; transition: background 160ms, transform 120ms ease-out; }
@@ -131,6 +132,7 @@ button.row:hover, label.row:hover { background: var(--fill-hover); }
 
 /* Selección */
 .pick { appearance: none; width: 24px; height: 24px; margin: 0; border-radius: 50%; border: 1.8px solid var(--label-3); flex: none; display: grid; place-items: center; cursor: pointer; transition: background 160ms, border-color 160ms; }
+.pick:disabled { opacity: .35; cursor: default; }
 .pick:checked { background: var(--accent); border-color: var(--accent); }
 .pick:checked::after { content: ""; width: 10px; height: 5px; margin-top: -2px; border: solid #fff; border-width: 0 0 2.2px 2.2px; transform: rotate(-45deg); }
 .switch { appearance: none; position: relative; width: 48px; height: 28px; margin: 0; border-radius: 99px; background: var(--fill); flex: none; cursor: pointer; transition: background 260ms var(--ease); }
@@ -147,15 +149,17 @@ option { background: var(--surface); color: var(--label); }
 
 /* Campos */
 .field { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 7px 0 16px; border-radius: 18px; background: var(--surface); }
+.field.inset { height: 44px; margin-top: 8px; padding: 0 6px 0 14px; border-radius: 14px; background: var(--surface-2); }
 .field:focus-within { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 40%, transparent); }
 .field > svg { color: var(--label-2); width: 18px; height: 18px; }
 input[type="text"] { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: none; user-select: text; cursor: text; }
 input::placeholder { color: var(--label-2); }
 
 /* Portada con cuerdas */
-.stage { position: relative; display: flex; align-items: flex-end; min-height: 336px; padding: 32px 34px; border-radius: 30px; overflow: hidden; background: var(--violet); color: #fff; cursor: pointer; }
+.stage { position: relative; display: flex; align-items: flex-end; min-height: 336px; padding: 32px 34px; border-radius: 30px; overflow: hidden; background: var(--violet); color: #fff; }
 .stage-text { position: relative; display: grid; justify-items: start; gap: 12px; max-width: 390px; pointer-events: none; }
-.stage-text .btn { pointer-events: auto; min-height: 44px; margin-top: 8px; }
+.stage-text .btn { pointer-events: auto; min-height: 44px; }
+.stage-btns { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
 .stage h1 { font-size: 48px; line-height: 50px; letter-spacing: -.022em; word-spacing: .07em; }
 .stage p { max-width: 38ch; color: #E4D8FF; }
 .lyre { display: block; color: #CDB8FF; }
@@ -214,10 +218,13 @@ dialog[open]::backdrop { opacity: 1; }
 @keyframes turn { to { transform: rotate(360deg); } }
 .steps { counter-reset: s; }
 .steps .row::after { content: none; }
+.steps .row { align-items: flex-start; padding-block: 12px; }
+.steps .btn.small { margin-top: 8px; }
+.steps .field .btn.small { margin-top: 0; }
 .step-n { width: 28px; height: 28px; border-radius: 50%; background: var(--fill); display: grid; place-items: center; font-weight: 600; font-size: 14px; flex: none; }
 
 /* Avisos */
-#toasts { position: fixed; z-index: 70; top: 18px; left: 0; right: 0; display: grid; justify-items: center; gap: 8px; pointer-events: none; }
+#toasts { position: fixed; inset: 18px 0 auto; width: auto; margin: 0; padding: 0; border: 0; background: none; color: inherit; overflow: visible; display: grid; justify-items: center; gap: 8px; pointer-events: none; }
 .toast { max-width: min(520px, 86vw); padding: 12px 20px; border-radius: 24px; pointer-events: auto; text-align: center; transition: opacity 240ms, transform 320ms var(--ease); }
 .toast b { display: block; font-weight: 600; } .toast span { font-size: 13px; line-height: 18px; color: var(--label-2); }
 .toast.out { opacity: 0; transform: translateY(-14px); }

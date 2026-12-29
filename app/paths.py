@@ -15,6 +15,7 @@ QUEUE_FILE = HOME / "queue.json"
 PLAYLISTS_FILE = HOME / "playlists.json"
 COVERS_FILE = HOME / "covers.json"
 DURATIONS_FILE = HOME / "durations.json"
+SPOTIFY_FILE = HOME / "spotify.bin"
 LOG_FILE = HOME / "musa.log"
 WEB = Path(__file__).resolve().parent / "web"
 

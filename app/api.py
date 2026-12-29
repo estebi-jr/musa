@@ -3,6 +3,7 @@
 import base64
 import logging
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -11,7 +12,7 @@ import webbrowser
 from http.client import HTTPException
 from pathlib import Path
 
-from app import __version__, importer, library, paths, sources, tagging, tools
+from app import __version__, account, importer, library, paths, sources, tagging, tools
 from app.engine import Engine
 from app.errors import Problem
 from app.jsonfile import read_json, write_json
@@ -42,6 +43,10 @@ class Api:
         self.engine.hold = lambda: self._install["running"] and bool(tools.missing())
         self._copy = {"running": False, "done": 0, "total": 0, "name": "", "error": None, "result": None}
         self._copy_cancel = threading.Event()
+        self.account = account.Account()
+        self._spotify = {"connecting": False, "accepted": False, "reading": False, "done": 0, "total": 0, "name": "", "read": 0, "size": 0, "error": None, "result": None}
+        self._spotify_cancel = threading.Event()
+        self._lists: dict = {}  # Playlists de la cuenta, por id.
 
     def start(self) -> None:
         """Arranca la cola y busca actualizaciones de herramientas en segundo plano."""
@@ -80,11 +85,11 @@ class Api:
 
     def do_boot(self) -> dict:
         """Todo lo que la ventana necesita al abrir."""
-        return {"version": __version__, "settings": self.settings.all(), "tools": tools.status(), "found": self.do_found()}
+        return {"version": __version__, "settings": self.settings.all(), "tools": tools.status(), "found": self.do_found(), "spotify": self._spotify_state()}
 
     def do_state(self, since: int = 0, epoch: str = "") -> dict:
         """Cambios en la cola, instalación y copia."""
-        return {**self.engine.snapshot(since, epoch), "install": dict(self._install), "copy": dict(self._copy)}
+        return {**self.engine.snapshot(since, epoch), "install": dict(self._install), "copy": dict(self._copy), "spotify": self._spotify_state()}
 
     def do_set(self, key: str, value) -> dict:
         """Cambia un ajuste."""
@@ -162,16 +167,23 @@ class Api:
         found = importer.from_link(link)
         return self._preview(found["name"], found["tracks"], found["note"])
 
-    def _guess_folder(self, title: str, tracks: list) -> str:
+    def _guess_folder(self, title: str, tracks: list, spotify: str = "") -> str:
         """Carpeta con el nombre de la playlist.
 
         Solo usa otra si esa misma lista ya se guardó ahí, o si existe una carpeta hecha a mano con
         el mismo nombre sin emojis ni signos y alguna de estas canciones.
         """
         exact = library.folder_name(title)
-        for folder, saved in self._playlists.items():
-            if saved["title"] == title:
+        lists = list(self._playlists.items())
+        for folder, saved in lists:
+            if spotify and saved.get("spotify") == spotify:
+                return folder  # La misma playlist, aunque le hayan cambiado el nombre.
+        for folder, saved in lists:
+            if saved["title"] == title and not (spotify and saved.get("spotify")):
                 return folder
+        taken = {folder.casefold() for folder, saved in lists if spotify and saved.get("spotify")}
+        if exact.casefold() in taken:  # Otra playlist de la cuenta que se llama igual.
+            return next(name for n in range(2, 1000) if (name := f"{exact[:74]} ({n})").casefold() not in taken)
         root, loose = Path(self.settings["music_dir"]), library.loose_name(title)
         if not loose or (root / exact).is_dir():
             return exact
@@ -184,17 +196,17 @@ class Api:
             pass
         return exact
 
-    def _preview(self, title: str, tracks: list, note: str = "", folder: str = "") -> dict:
+    def _preview(self, title: str, tracks: list, note: str = "", folder: str = "", spotify: str = "") -> dict:
         """Prepara la pantalla de revisión de una lista."""
         for n, t in enumerate(tracks, 1):
             t["number"] = n
         with self._lock:
             self._n += 1
             pid = str(self._n)
-            self._previews[pid] = {"title": title, "tracks": tracks, "note": note}
+            self._previews[pid] = {"title": title, "tracks": tracks, "note": note, "spotify": spotify}
             for old in list(self._previews)[:-10]:
                 del self._previews[old]
-        return self.do_preview(pid, folder or self._guess_folder(title, tracks))
+        return self.do_preview(pid, folder or self._guess_folder(title, tracks, spotify))
 
     def do_preview(self, pid: str, folder: str) -> dict:
         """Estado de cada canción de la lista en una carpeta."""
@@ -236,7 +248,137 @@ class Api:
                     fresh = {library.track_key(t) for t in tracks}
                     tracks = [t for t in saved["tracks"] if library.track_key(t) not in fresh] + tracks
             self._playlists[folder] = {"title": preview["title"], "tracks": tracks}
+            source = preview.get("spotify") or (saved or {}).get("spotify")
+            if source:
+                self._playlists[folder]["spotify"] = source
             write_json(paths.PLAYLISTS_FILE, self._playlists)
+
+    # ---- cuenta de Spotify ----
+
+    def _spotify_state(self) -> dict:
+        """Estado de la cuenta para la interfaz."""
+        return {**self._spotify, "connected": self.account.connected, "user": self.account.name, "client_id": self.account.client_id, "redirect": account.REDIRECT}
+
+    @staticmethod
+    def _account_problem(e: Exception) -> Problem:
+        """Explica por qué no se pudo usar la cuenta."""
+        code = getattr(e, "code", 0)
+        if code == 401:
+            return Problem("spotify", "Tu sesión de Spotify venció", "Vuelve a conectar tu cuenta.")
+        if code == 403:
+            return Problem("spotify", "Spotify no autorizó esta cuenta", "El dueño de la app debe agregarla en «User Management» y tener Premium.")
+        if code == 429:
+            return Problem("spotify", "Spotify pidió una pausa", "Espera unos minutos y vuelve a intentar.")
+        if isinstance(e, account.AccountError):
+            return Problem("spotify", str(e))
+        return Problem("network", "No pude conectarme a Spotify", "Revisa tu conexión y reintenta.")
+
+    def do_spotify_connect(self, client_id: str) -> bool:
+        """Abre Spotify en el navegador. El resultado llega por el estado."""
+        client_id = str(client_id).strip().lower()
+        if not re.fullmatch(r"[0-9a-f]{32}", client_id):
+            raise Problem("input", "Ese Client ID no parece correcto", "Son 32 letras y números. Cópialo desde tu app en Spotify.")
+        if self._spotify["connecting"]:
+            return False
+        self._spotify_cancel.clear()
+        self._spotify.update(connecting=True, accepted=False, error=None)
+        threading.Thread(target=self._connect, args=(client_id,), daemon=True).start()
+        return True
+
+    def _connect(self, client_id: str) -> None:
+        """Espera a que la persona acepte en el navegador."""
+        try:
+            self.account.connect(client_id, cancelled=self._spotify_cancel.is_set)
+            self._spotify["accepted"] = True
+        except Exception as e:
+            log.info("No se conectó Spotify: %s", e)
+            if not self._spotify_cancel.is_set():
+                self._spotify["error"] = self._account_problem(e).as_dict()
+        finally:
+            self._spotify["connecting"] = False
+
+    def do_spotify_stop(self) -> None:
+        """Deja de esperar al navegador, o de leer playlists."""
+        self._spotify_cancel.set()
+
+    def do_spotify_disconnect(self) -> None:
+        """Olvida la sesión. No toca la música ni la biblioteca."""
+        self._spotify_cancel.set()
+        self._lists = {}
+        self.account.disconnect()
+
+    def do_spotify_playlists(self) -> list:
+        """Playlists de la cuenta, con las que ya están en la biblioteca marcadas."""
+        try:
+            lists = self.account.playlists()
+        except (account.AccountError, OSError, HTTPException) as e:
+            raise self._account_problem(e) from e
+        self._lists = {p["id"]: p for p in lists}
+        ids, titles = {s.get("spotify") for s in self._playlists.values()}, {s["title"] for s in self._playlists.values() if not s.get("spotify")}
+        return [{**p, "saved": p["id"] in ids or p["name"] in titles} for p in lists]
+
+    def do_spotify_open(self, playlist_id: str) -> dict:
+        """Abre una playlist para elegir canción por canción."""
+        p = self._lists.get(playlist_id)
+        if not p:
+            raise Problem("input", "Vuelve a cargar tus playlists")
+        try:
+            tracks, gone = self.account.tracks(playlist_id)
+        except (account.AccountError, OSError, HTTPException) as e:
+            raise self._account_problem(e) from e
+        if not tracks:
+            raise Problem("input", "Esa playlist no tiene canciones")
+        note = f"{gone} {'canción ya no está' if gone == 1 else 'canciones ya no están'} en Spotify." if gone else ""
+        return self._preview(p["name"], tracks, note, spotify=playlist_id)
+
+    def do_spotify_download(self, ids: list) -> bool:
+        """Lee varias playlists y manda a la cola las canciones que falten de cada una."""
+        chosen = [self._lists[i] for i in ids if i in self._lists]
+        if self._spotify["reading"] or not chosen:
+            return False
+        self._spotify_cancel.clear()
+        self._spotify.update(reading=True, done=0, total=len(chosen), name="", error=None, result=None)
+        threading.Thread(target=self._read_playlists, args=(chosen,), daemon=True).start()
+        return True
+
+    def _watch_reading(self, count: int) -> bool:
+        """Anota el avance. Devuelve False si la persona tocó Detener."""
+        self._spotify["read"] = count
+        return not self._spotify_cancel.is_set()
+
+    def _read_playlists(self, chosen: list) -> None:
+        """Lee en segundo plano. Las canciones con otro largo no se reemplazan sin preguntar: quedan avisadas en la Biblioteca."""
+        result = {"added": 0, "have": 0, "gone": 0, "failed": []}
+        try:
+            for n, p in enumerate(chosen):
+                if self._spotify_cancel.is_set():
+                    break
+                self._spotify.update(done=n, name=p["name"], read=0, size=p["total"] or 0)
+                try:
+                    tracks, gone = self.account.tracks(p["id"], self._watch_reading)
+                except (account.AccountError, OSError, HTTPException) as e:
+                    log.warning("No se leyó una playlist: %s", e)
+                    result["failed"].append(p["name"])
+                    self._spotify["error"] = self._account_problem(e).as_dict()
+                    if not self.account.connected:
+                        break
+                    continue
+                result["gone"] += gone
+                if not tracks or self._spotify_cancel.is_set():
+                    continue
+                paused = self.engine.paused
+                view = self._preview(p["name"], tracks, spotify=p["id"])
+                picks = [i for i, t in enumerate(view["tracks"]) if t["state"] == "new"]
+                result["added"] += self.do_enqueue(view["id"], picks, view["folder"])
+                result["have"] += len(tracks) - len(picks)
+                if paused and n:  # La cola se activa sola al sumar; si la pausaron mientras tanto, sigue en pausa.
+                    self.engine.pause()
+        except Exception:
+            log.exception("Falló la lectura de playlists")
+            self._spotify["error"] = Problem("unknown", "No pude leer todas las playlists", "Vuelve a intentar.").as_dict()
+        finally:
+            result["stopped"] = self._spotify_cancel.is_set()
+            self._spotify.update(reading=False, result=result)
 
     # ---- cola ----
 
@@ -253,7 +395,9 @@ class Api:
         return self.engine.retry(ids)
 
     def do_cancel(self, ids: list = None) -> None:
-        """Cancela."""
+        """Cancela. Sin ids cancela todo, también las playlists que faltan por leer."""
+        if ids is None:
+            self._spotify_cancel.set()
         self.engine.cancel(ids)
 
     def do_clear(self) -> None:
@@ -327,6 +471,8 @@ class Api:
             webbrowser.open("https://exportify.net")
         elif what == "author":
             webbrowser.open("https://estebi-jr.github.io/")
+        elif what == "spotify":
+            webbrowser.open("https://developer.spotify.com/dashboard")
         elif what == "url" and value.startswith(TRUSTED):
             webbrowser.open(value)
         elif what == "item":

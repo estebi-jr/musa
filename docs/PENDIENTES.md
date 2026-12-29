@@ -29,9 +29,11 @@ No hace falta crear un CSV: Musa puede leer la lista directo y usar el mismo cam
 
 - [x] Conexión de solo lectura, con la sesión cifrada (`app/account.py`).
 - [x] Prueba con una cuenta real: se leen completas las playlists propias, privadas, colaborativas y de otras personas, también con más de 100 canciones. El resultado es igual al CSV de Exportify, salvo el género, que Spotify no entrega aquí.
-- [ ] Pantalla para conectar, ver las playlists y elegir varias.
-- [ ] Guía para que cada persona use su propio Client ID.
-- [ ] Avisar cuántas canciones de una lista ya no están en Spotify.
+- [x] Pantalla para conectar, ver las playlists y elegir varias. Probada con 69 playlists y con una de 7.441 canciones.
+- [x] Pasos dentro de Musa para que cada persona use su propio Client ID.
+- [x] Aviso de cuántas canciones de una lista ya no están en Spotify.
+- [ ] Hacer el inicio de sesión completo desde el botón de Musa, con el navegador de verdad.
+- [ ] Actualizar el README y el número de versión al publicar.
 
 Referencias: [niveles de acceso](https://developer.spotify.com/documentation/web-api/concepts/access-tiers), [términos](https://developer.spotify.com/terms) y [política](https://developer.spotify.com/policy) para desarrolladores.
 
